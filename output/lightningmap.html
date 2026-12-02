@@ -1053,7 +1053,7 @@ map.on('mouseup touchend touchmove', () => { clearTimeout(_lpTimer); });
 const stations = {};
 let stationLabelMarkers = [], stationLabelsVisible = true, stationFocusMarker = null;
 
-fetch('https://raw.githubusercontent.com/ngsmetadvisor/SfcMap/refs/heads/main/stations.csv')
+fetch('https://raw.githubusercontent.com/ngsmetadvisor/chnwxproduct/refs/heads/main/stations.csv')
   .then(r => r.text())
   .then(text => {
     text.trim().split('\n').slice(1).forEach(line => {
