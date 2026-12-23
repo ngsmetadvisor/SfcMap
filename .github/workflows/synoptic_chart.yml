@@ -14,7 +14,46 @@ on:
     - cron: "37 18 * * *"   # 18:37 UTC daily  → 18Z data
 
 jobs:
+  # (2026-12-22, CN) GitHub's schedule is often hours late. When this workflow already ran for that time (started by the WX Product
+  # Launcher, by hand or by another workflow), the late scheduled run stops here. Any problem in this check = run as usual.
+  guard:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      skip: ${{ steps.g.outputs.skip }}
+    steps:
+      - id: g
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from datetime import datetime, timedelta, timezone
+          E = os.environ; now = datetime.now(timezone.utc)
+          m, h = E["CRON"].split()[:2]
+          hours = range(0, 24, int(h[2:])) if h.startswith("*/") else range(24) if h == "*" else [int(x) for x in h.split(",")]
+          day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+          slot = max(t for d in (0, 1) for x in hours for t in [day - timedelta(days=d) + timedelta(hours=x, minutes=int(m))] if t <= now)
+          wf = E["GITHUB_WORKFLOW_REF"].split("@")[0].rsplit("/", 1)[1]
+          url = f"{E['GITHUB_API_URL']}/repos/{E['GITHUB_REPOSITORY']}/actions/workflows/{wf}/runs?per_page=30"
+          rq = urllib.request.Request(url, headers={"Authorization": "Bearer " + E["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+          runs = json.load(urllib.request.urlopen(rq, timeout=30))["workflow_runs"]
+          since = (slot - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+          hit = [r for r in runs if str(r["id"]) != E["GITHUB_RUN_ID"] and r["created_at"] >= since and "(only)" not in (r.get("display_title") or "")
+                 and (r["status"] != "completed" or r["conclusion"] == "success")]
+          print("scheduled for", slot.isoformat(), "- covered by", [r["html_url"] for r in hit] or "nothing, running")
+          if hit:
+              open(E["GITHUB_OUTPUT"], "a").write("skip=true\n")
+              print("::notice title=Skipped::already ran for this time: " + hit[0]["html_url"])
+          PY
+
   build:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     name: Generate synoptic chart
     runs-on: ubuntu-latest
     permissions:
